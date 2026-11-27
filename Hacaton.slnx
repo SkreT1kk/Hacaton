@@ -1,0 +1,9 @@
+﻿<Solution>
+  <Project Path="Hacaton.Core.csproj" />
+  <Project Path="Hacaton.Networking.csproj" />
+  <Project Path="Hacaton.Internet.csproj" />
+  <Project Path="Hacaton.Presentation.csproj" />
+  <Project Path="Assembly-CSharp-Editor.csproj" />
+  <Project Path="Hacaton.Core.Tests.csproj" />
+  <Project Path="Hacaton.PlayMode.Tests.csproj" />
+</Solution>

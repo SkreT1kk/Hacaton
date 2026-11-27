@@ -1,0 +1,5 @@
+{
+  "name": "Hacaton.Core",
+  "rootNamespace": "Hacaton.Core",
+  "noEngineReferences": true
+}

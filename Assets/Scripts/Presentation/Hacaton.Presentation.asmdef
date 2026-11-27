@@ -1,0 +1,5 @@
+{
+  "name": "Hacaton.Presentation",
+  "rootNamespace": "Hacaton.Presentation",
+  "references": ["Hacaton.Core", "Hacaton.Networking", "Hacaton.Internet", "Unity.Services.Multiplayer", "Unity.ugui", "Unity.TextMeshPro", "Unity.InputSystem"]
+}

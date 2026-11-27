@@ -1,0 +1,8 @@
+{
+  "name": "Hacaton.Core.Tests",
+  "rootNamespace": "Hacaton.Tests",
+  "references": ["Hacaton.Core", "Hacaton.Networking"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"],
+  "autoReferenced": false
+}

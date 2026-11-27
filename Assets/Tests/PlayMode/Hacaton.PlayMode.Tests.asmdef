@@ -1,0 +1,6 @@
+{
+  "name": "Hacaton.PlayMode.Tests",
+  "references": ["Hacaton.Core", "Hacaton.Networking", "Hacaton.Presentation", "Unity.ugui", "Unity.TextMeshPro"],
+  "optionalUnityReferences": ["TestAssemblies"],
+  "autoReferenced": false
+}

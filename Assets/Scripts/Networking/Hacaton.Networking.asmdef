@@ -1,0 +1,6 @@
+{
+  "name": "Hacaton.Networking",
+  "rootNamespace": "Hacaton.Networking",
+  "references": ["Hacaton.Core"],
+  "noEngineReferences": true
+}
