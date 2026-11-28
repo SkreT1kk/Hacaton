@@ -44,8 +44,8 @@ namespace Hacaton.Presentation
             JoinButton.onClick.AddListener(() => JoinAddress(AddressInput.text));
             RefreshButton.onClick.AddListener(() => { if(InternetMode)RefreshInternet();else {browser?.SearchNow(); UpdateRows();} });
             BackButton.onClick.AddListener(() => { Disconnect(); Panel.SetActive(false); });
-            PreviousButton.onClick.AddListener(() => { page=Mathf.Max(0,page-1);UpdateRows(); });
-            NextButton.onClick.AddListener(() => { page++;UpdateRows(); });
+            if(PreviousButton)PreviousButton.onClick.AddListener(() => { page=Mathf.Max(0,page-1);UpdateRows(); });
+            if(NextButton)NextButton.onClick.AddListener(() => { page++;UpdateRows(); });
             SizeSlider.onValueChanged.AddListener(value => SizeLabel.text=Mathf.RoundToInt(value)+" × "+Mathf.RoundToInt(value));
             for(int i=0;i<GameButtons.Length;i++)
             {
@@ -193,7 +193,7 @@ namespace Hacaton.Presentation
                 GameButtons[i].gameObject.SetActive(exists);GameButtons[i].interactable=Match==null;
                 if(exists){var entry=visibleGames[index];GameButtons[i].GetComponentInChildren<TMP_Text>().text=entry.Name+"   ·   "+entry.Size+"×"+entry.Size+"\n"+entry.Endpoint;}
             }
-            PreviousButton.interactable=page>0;NextButton.interactable=page+1<pages;
+            if(PreviousButton)PreviousButton.interactable=page>0;if(NextButton)NextButton.interactable=page+1<pages;
         }
         public void Disconnect()
         {
@@ -235,7 +235,7 @@ namespace Hacaton.Presentation
                 GameButtons[i].gameObject.SetActive(exists);GameButtons[i].interactable=!busy&&Match==null;
                 if(exists)GameButtons[i].GetComponentInChildren<TMP_Text>().text=internetGames[index].Name+"\nОжидает соперника";
             }
-            PreviousButton.interactable=page>0;NextButton.interactable=page+1<pages;
+            if(PreviousButton)PreviousButton.interactable=page>0;if(NextButton)NextButton.interactable=page+1<pages;
         }
         private async void CreateInternet()
         {

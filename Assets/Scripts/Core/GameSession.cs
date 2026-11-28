@@ -184,12 +184,22 @@ namespace Hacaton.Core
             ResetPending();
             if (!grantBonus) CurrentPlayer = Opponent(CurrentPlayer);
             IsBonusTurn = grantBonus;
-            // A full set of intersections does not necessarily end the game:
-            // a player may still close a wall through previously placed points.
-            IsFinished = !HasAnyLegalMove();
+            // End once no free intersection remains outside captured territories.
+            IsFinished = !HasFreeIntersection();
             Message = IsFinished ? "Доступных ходов больше нет." : grantBonus
                 ? "Территория захвачена! У вас дополнительный ход."
                 : captured ? "Территория захвачена. Дополнительный ход использован — ход соперника." : "Ход передан сопернику.";
+        }
+
+        private bool HasFreeIntersection()
+        {
+            for (int y=0;y<=Board.Size;y++)
+                for (int x=0;x<=Board.Size;x++)
+                {
+                    var point=new GridPoint(x,y);
+                    if(Board.GetPoint(point)==PointColor.None && !InsideAnyTerritory(point))return true;
+                }
+            return false;
         }
 
         public bool HasAnyLegalMove()

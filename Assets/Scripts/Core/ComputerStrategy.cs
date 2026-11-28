@@ -31,7 +31,7 @@ namespace Hacaton.Core
                 }
                 move.Value=own*2+enemy*1.3+random.NextDouble();candidates.Add(move);
             }
-            if(level!=ComputerLevel.Easy)
+            if(true)
             {
                 for(int y=0;y<=board.Size&&budget>0;y++)for(int x=0;x<=board.Size&&budget>0;x++)
                 {
@@ -41,7 +41,12 @@ namespace Hacaton.Core
                 }
             }
             if(candidates.Count==0)return null;
-            if(level==ComputerLevel.Easy)return candidates[random.Next(candidates.Count)];
+            if(level==ComputerLevel.Easy)
+            {
+                var captures=candidates.FindAll(candidate=>!candidate.EndsTurn);
+                if(captures.Count>0 && random.NextDouble()<.65)return captures[random.Next(captures.Count)];
+                return candidates[random.Next(candidates.Count)];
+            }
             ComputerMove best=null;
             foreach(var move in candidates)
             {
