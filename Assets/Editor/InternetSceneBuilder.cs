@@ -35,7 +35,7 @@ namespace Hacaton.Editor
                 net.ModeButton.name="ConnectionMode";
             }
             Place(net.ModeButton.transform,704,32,206,44);
-            net.ModeButton.GetComponentInChildren<TMP_Text>().text="Через интернет";
+            net.ModeButton.GetComponentInChildren<TMP_Text>().text="Текущий режим: LAN";
             EditorUtility.SetDirty(net);
             EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());AssetDatabase.SaveAssets();

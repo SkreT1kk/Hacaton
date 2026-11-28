@@ -28,7 +28,6 @@ namespace Hacaton.Presentation
 
         private void Awake()
         {
-            StartButton.onClick.AddListener(() => StartLocalGame(Mathf.RoundToInt(SizeSlider.value)));
             EndTurnButton.onClick.AddListener(EndTurn);
             CancelButton.onClick.AddListener(CancelTurn);
             FinishButton.onClick.AddListener(OfferFinish);
@@ -87,11 +86,13 @@ namespace Hacaton.Presentation
         }
         public void ClickPoint(GridPoint point)
         {
+            var archive=GetComponent<MatchArchive>();if(archive&&archive.Replaying)return;
             if (!IsPlaying || IsModalOpen || Session.IsFinished) return;
             if (IsOnline) { Online.Send(new MatchAction(MatchActionKind.Click,point.X,point.Y)); return; }
             PointColor actor = Session.CurrentPlayer;
             double before = actor == PointColor.Red ? Session.RedArea : Session.BlackArea;
             int oldPath = Session.Path.Count;
+            bool placedTower = Session.Board.GetPoint(point) == PointColor.None;
             bool accepted = Session.Click(point);
             if (accepted)
             {
@@ -99,9 +100,9 @@ namespace Hacaton.Presentation
                 double after = actor == PointColor.Red ? Session.RedArea : Session.BlackArea;
                 if (Feedback)
                 {
-                    if (oldPath >= 3 && Session.Path.Count == 0 && Session.CurrentPlayer == actor)
-                        Feedback.Capture(after - before, actor, actor == PointColor.Red ? RedScore : BlackScore);
-                    else Feedback.Touch(oldPath > 0);
+                    if (oldPath >= 3 && Session.Path.Count == 0)
+                        Feedback.Capture(after - before, actor, actor == PointColor.Red ? RedScore : BlackScore, Session.IsBonusTurn);
+                    else Feedback.Touch(!placedTower);
                 }
             }
             else if (Feedback) Feedback.Reject();
@@ -109,18 +110,21 @@ namespace Hacaton.Presentation
         }
         public void EndTurn()
         {
+            var archive=GetComponent<MatchArchive>();if(archive&&archive.Replaying)return;
             if (!IsPlaying || IsModalOpen) return;
             if (IsOnline) { Online.Send(new MatchAction(MatchActionKind.EndTurn)); return; }
             Refresh(!Session.EndTurn());
         }
         public void CancelTurn()
         {
+            var archive=GetComponent<MatchArchive>();if(archive&&archive.Replaying)return;
             if (!IsPlaying || IsModalOpen) return;
             if (IsOnline) { Online.Send(new MatchAction(MatchActionKind.CancelTurn)); return; }
             Session.CancelTurn(); Refresh();
         }
         public void OfferFinish()
         {
+            var archive=GetComponent<MatchArchive>();if(archive&&archive.Replaying)return;
             if (IsOnline) { if(IsPlaying&&!IsModalOpen) Online.Send(new MatchAction(MatchActionKind.OfferFinish)); return; }
             if (!IsPlaying || IsModalOpen || !Session.OfferFinish(Session.CurrentPlayer)) return;
             string other = Session.CurrentPlayer == PointColor.Black ? "Красный игрок" : "Чёрный игрок";
@@ -135,7 +139,7 @@ namespace Hacaton.Presentation
         public void ShowRules()
         {
             if (IsModalOpen) return;
-            OpenModal(ModalKind.Rules, "Как играть", "1. Поставьте точку на свободном пересечении.\n2. Нажмите её ещё раз или «Передать ход».\n3. Чтобы захватить территорию, соедините соседние свои точки и вернитесь в начало. Диагонали разрешены.\n4. За захват полагается дополнительный ход.\n5. Можно начать стену со старой своей точки.\n6. Побеждает большая площадь, а не число точек.\n\nEsc — отмена хода · Пробел — передать ход", "Понятно", "");
+            OpenModal(ModalKind.Rules, "Как играть", "1. Поставьте точку на свободном пересечении.\n2. Нажмите её ещё раз или «Передать ход».\n3. Чтобы захватить территорию, соедините соседние свои точки и вернитесь в начало. Диагонали разрешены.\n4. За захват полагается один дополнительный ход. Повторный захват на нём передаёт очередь сопернику.\n5. Можно начать стену со старой своей точки.\n6. Побеждает большая площадь, а не число точек.\n\nEsc — отмена хода · Пробел — передать ход", "Понятно", "");
         }
         public void AcceptModal()
         {
@@ -162,14 +166,26 @@ namespace Hacaton.Presentation
         private void Refresh(bool error = false)
         {
             if (Session == null) return;
+            var archive=GetComponent<MatchArchive>();if(archive)archive.Record();
             BlackScore.text = FormatArea(Session.BlackArea);
             RedScore.text = FormatArea(Session.RedArea);
+            var scores=BlackScore.transform.parent;
+            var blackCrown=scores.Find("BlackCrown");var redCrown=scores.Find("RedCrown");
+            if(blackCrown)blackCrown.gameObject.SetActive(Session.BlackArea>Session.RedArea);
+            if(redCrown)redCrown.gameObject.SetActive(Session.RedArea>Session.BlackArea);
             TurnLabel.text = Session.CurrentPlayer == PointColor.Black ? "Ход чёрных" : "Ход красных";
             TurnDot.color = BoardGraphic.PlayerColor(Session.CurrentPlayer);
             BlackMarker.color = Session.CurrentPlayer == PointColor.Black ? Palette.Ink : Palette.Grid;
             RedMarker.color = Session.CurrentPlayer == PointColor.Red ? Palette.Red : Palette.Grid;
             StatusLabel.text = IsOnline ? Online.Match.IsWaitingReply ? "Подтверждаем действие…" : Session.CurrentPlayer!=Online.Match.LocalColor&&Session.FinishOfferedBy==PointColor.None ? "Дождитесь хода соперника." : Online.Match.Notice : Session.Message;
             StatusLabel.color = error ? Palette.Red : Palette.Muted;
+            if(Session.IsBonusTurn && !error)
+            {
+                StatusLabel.text="★ ДОПОЛНИТЕЛЬНЫЙ ХОД! ★\n"+StatusLabel.text;
+                StatusLabel.color=Palette.Red;
+                StatusLabel.fontStyle=FontStyles.Bold;
+            }
+            else StatusLabel.fontStyle=FontStyles.Normal;
             BoardLabel.text = selectedSize + " × " + selectedSize + " КЛЕТОК   /   ХОД " + (Session.CompletedTurns + 1);
             if(IsOnline) BoardLabel.text += Online.Match.LocalColor==PointColor.Black ? "   /   ВЫ — ЧЁРНЫЕ" : "   /   ВЫ — КРАСНЫЕ";
             EndTurnButton.interactable = CanControlTurn() && Session.CanEndTurn;
@@ -180,9 +196,16 @@ namespace Hacaton.Presentation
             if (Session.IsFinished && modal != ModalKind.Result)
             {
                 string winner = Session.Winner == PointColor.None ? "Ничья" : Session.Winner == PointColor.Black ? "Чёрные победили" : "Красные победили";
+                bool localLoss=IsOnline && Session.Winner!=PointColor.None && Session.Winner!=Online.Match.LocalColor;
+                var modes=GetComponent<ExtendedGameController>();
+                if(!IsOnline && modes && modes.ComputerRed && !modes.ComputerBlack && Session.Winner==PointColor.Red)localLoss=true;
+                if(localLoss)winner="Поражение";
+                else if(Session.Winner!=PointColor.None && (IsOnline || (modes && modes.ComputerRed && !modes.ComputerBlack)))winner="Победа!";
+                if(Feedback && Session.Winner!=PointColor.None && !localLoss)Feedback.Victory();
                 OpenModal(ModalKind.Result, winner, "Захваченная площадь\n\nЧёрные — " + FormatArea(Session.BlackArea) + " кл.²\nКрасные — " + FormatArea(Session.RedArea) + " кл.²\n\n" + Session.Message, IsOnline ? "В меню" : "Играть ещё", IsOnline ? "" : "В меню");
             }
         }
+        public void RefreshExtended() { Refresh(); }
         private bool CanControlTurn()
         {
             return !IsOnline || Online.Match.IsReady&&!Online.Match.IsLost&&!Online.Match.IsWaitingReply&&Online.Match.LocalColor==Session.CurrentPlayer&&Session.FinishOfferedBy==PointColor.None;
@@ -211,6 +234,23 @@ namespace Hacaton.Presentation
         private void OpenModal(ModalKind kind, string title, string body, string accept, string reject)
         {
             modal = kind; ModalTitle.text = title; ModalBody.text = body;
+            var dialog=ModalTitle.transform.parent;
+            var result=dialog.Find("ResultArtwork");
+            if(result)
+            {
+                bool isResult=kind==ModalKind.Result;result.gameObject.SetActive(isResult);
+                ModalTitle.gameObject.SetActive(!isResult);ModalBody.gameObject.SetActive(!isResult);
+                var plaque=dialog.Find("Title Plaque");if(plaque)plaque.gameObject.SetActive(!isResult);
+                if(isResult)
+                {
+                    result.Find("ResultTitle").GetComponent<TMP_Text>().text=title;
+                    result.Find("BlackValue").GetComponent<TMP_Text>().text=FormatArea(Session.BlackArea);
+                    result.Find("RedValue").GetComponent<TMP_Text>().text=FormatArea(Session.RedArea);
+                    result.Find("ResultNote").GetComponent<TMP_Text>().text=Session.Message;
+                    result.Find("BlackCrown").gameObject.SetActive(Session.Winner==PointColor.Black);
+                    result.Find("RedCrown").gameObject.SetActive(Session.Winner==PointColor.Red);
+                }
+            }
             ModalAcceptLabel.text = accept; ModalRejectLabel.text = reject;
             ModalAcceptButton.gameObject.SetActive(accept.Length>0);
             ModalRejectButton.gameObject.SetActive(reject.Length > 0);
@@ -232,3 +272,4 @@ namespace Hacaton.Presentation
         }
     }
 }
+

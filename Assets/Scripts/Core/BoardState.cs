@@ -45,6 +45,7 @@ namespace Hacaton.Core
         private readonly List<Territory> territories = new List<Territory>();
         public int Size { get; }
         public IReadOnlyList<Territory> Territories { get; }
+        public readonly HashSet<GridPoint> Treasures = new HashSet<GridPoint>();
 
         public BoardState(int size)
         {
@@ -85,6 +86,7 @@ namespace Hacaton.Core
             var copy = new BoardState(Size);
             Array.Copy(points, copy.points, points.Length);
             copy.territories.AddRange(territories); // Territories are immutable.
+            copy.Treasures.UnionWith(Treasures);
             return copy;
         }
     }

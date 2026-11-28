@@ -85,7 +85,12 @@ namespace Hacaton.Presentation
             Status.text="Создайте игру или выберите соперника из списка.";AddressLabel.text="";
             if(Hint)Hint.text=internet?"Играйте из разных сетей — создайте комнату и отправьте код другу":"Два компьютера в одной локальной сети";
             if(JoinCaption)JoinCaption.text=internet?"Или введите код комнаты":"Или подключитесь по IP создателя";
-            if(ModeButton)ModeButton.GetComponentInChildren<TMP_Text>().text=internet?"Локальная сеть":"Через интернет";
+            if(ModeButton)
+            {
+                var label=ModeButton.GetComponentInChildren<TMP_Text>();
+                label.text=internet?"Интернет":"LAN";
+                label.enableAutoSizing=true;label.fontSizeMin=12;label.fontSizeMax=19;
+            }
             if(AddressInput.placeholder is TMP_Text placeholder)placeholder.text=internet?"Код комнаты":"192.168.1.10:47771";
             AddressInput.text="";
             SetBusy(false);
@@ -101,6 +106,8 @@ namespace Hacaton.Presentation
         {
             bool panelWasOpen=Panel.activeSelf;Disconnect();EnableBackground();Panel.SetActive(panelWasOpen);Match=match;shownRevision=-1;blackArea=redArea=0;turns=0;
             match.Changed+=OnMatchChanged;
+            match.LocalName=UnityEngine.PlayerPrefs.GetString("PlayerName",System.Environment.MachineName);
+            var modes=Game.GetComponent<ExtendedGameController>();if(modes){match.TurnSeconds=modes.SecondsPerTurn;match.WithTreasures=modes.WithTreasures;}
         }
         public void CreateGame()
         {
@@ -148,14 +155,15 @@ namespace Hacaton.Presentation
                 if(Match.IsLost)ShowConnectionError(Match.Notice);
                 return;
             }
+            if(shownRevision<0 && Game.Feedback)Game.Feedback.Connected();
             Panel.SetActive(false);browser?.Dispose();browser=null;
             Game.PresentNetwork(Match);
             if(Match.Revision>shownRevision&&shownRevision>=0&&Game.Feedback)
             {
                 double before=Match.LastActor==PointColor.Red?redArea:blackArea;
                 double after=Match.LastActor==PointColor.Red?Match.Game.RedArea:Match.Game.BlackArea;
-                bool captured=Match.Game.CompletedTurns>turns&&Match.Game.CurrentPlayer==Match.LastActor&&Match.LastAction.Kind==MatchActionKind.Click;
-                if(captured)Game.Feedback.Capture(after-before,Match.LastActor,Match.LastActor==PointColor.Red?Game.RedScore:Game.BlackScore);
+                bool captured=Match.Game.CompletedTurns>turns&&Match.LastAction.Kind==MatchActionKind.Click&&(after>before || Match.Game.IsBonusTurn);
+                if(captured)Game.Feedback.Capture(after-before,Match.LastActor,Match.LastActor==PointColor.Red?Game.RedScore:Game.BlackScore,Match.Game.IsBonusTurn);
                 else if(Match.LastAction.Kind==MatchActionKind.Click)
                 {Game.BoardView.Pulse(new GridPoint(Match.LastAction.X,Match.LastAction.Y));Game.Feedback.Touch(Match.Game.Path.Count>1);}
             }
@@ -170,6 +178,7 @@ namespace Hacaton.Presentation
         }
         private void ShowConnectionError(string message)
         {
+            if(Game && Game.Feedback)Game.Feedback.Reject();
             Disconnect();EnableBackground();Panel.SetActive(true);if(!InternetMode)StartBrowser();SetBusy(false);Status.text=message;
         }
         private void UpdateRows()

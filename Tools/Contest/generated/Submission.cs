@@ -1,11 +1,11 @@
 // Generated from the same C# core used by Unity. Run Export-Submission.ps1 to update.
 using Hacaton.Core;
-using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System;
 
 namespace Hacaton.Core
 {
@@ -50,6 +50,7 @@ namespace Hacaton.Core
         private readonly List<Territory> territories = new List<Territory>();
         public int Size { get; }
         public IReadOnlyList<Territory> Territories { get; }
+        public readonly HashSet<GridPoint> Treasures = new HashSet<GridPoint>();
 
         public BoardState(int size)
         {
@@ -90,6 +91,7 @@ namespace Hacaton.Core
             var copy = new BoardState(Size);
             Array.Copy(points, copy.points, points.Length);
             copy.territories.AddRange(territories); // Territories are immutable.
+            copy.Treasures.UnionWith(Treasures);
             return copy;
         }
     }
@@ -161,6 +163,89 @@ namespace Hacaton.Core
                 if (Geometry.HasBoundaryPartInside(board.Territories[i].Boundary, boundary)) captured.Add(i + 1);
             return new BoundaryResult(BoundaryError.None, captured);
         }
+    }
+}
+
+namespace Hacaton.Core
+{
+    public enum ComputerLevel { Easy, Medium, Strong }
+    public sealed class ComputerMove
+    {
+        public readonly List<GridPoint> Points = new List<GridPoint>();
+        public bool EndsTurn;
+        public double Value;
+    }
+    public static class ComputerStrategy
+    {
+        // Bounded enumeration: no search is allowed to monopolize the game loop.
+        public static ComputerMove Choose(GameSession game, ComputerLevel level, Random random)
+        {
+            var board=game.Board; var actor=game.CurrentPlayer;
+            var candidates=new List<ComputerMove>(); int budget=level==ComputerLevel.Strong?24000:4000;
+            for(int y=0;y<=board.Size;y++)for(int x=0;x<=board.Size;x++)
+            {
+                var p=new GridPoint(x,y);
+                if(board.GetPoint(p)!=PointColor.None)continue;
+                var trial=Clone(game);if(!trial.Click(p))continue;
+                var move=new ComputerMove{EndsTurn=true};move.Points.Add(p);
+                double own=0,enemy=0;
+                for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)
+                {
+                    var q=new GridPoint(x+dx,y+dy);if(!board.Contains(q))continue;
+                    if(board.GetPoint(q)==actor)own++;else if(board.GetPoint(q)!=PointColor.None)enemy++;
+                }
+                move.Value=own*2+enemy*1.3+random.NextDouble();candidates.Add(move);
+            }
+            if(level!=ComputerLevel.Easy)
+            {
+                for(int y=0;y<=board.Size&&budget>0;y++)for(int x=0;x<=board.Size&&budget>0;x++)
+                {
+                    var p=new GridPoint(x,y);if(board.GetPoint(p)!=actor&&board.GetPoint(p)!=PointColor.None)continue;
+                    var trial=Clone(game);if(!trial.Click(p))continue;
+                    var path=new List<GridPoint>{p};Search(trial,path,candidates,ref budget,level==ComputerLevel.Strong?12:7);
+                }
+            }
+            if(candidates.Count==0)return null;
+            if(level==ComputerLevel.Easy)return candidates[random.Next(candidates.Count)];
+            ComputerMove best=null;
+            foreach(var move in candidates)
+            {
+                if(level==ComputerLevel.Strong&&move.EndsTurn)
+                {
+                    // Penalize a placement beside an opponent's almost completed small enclosure.
+                    var p=move.Points[0];int threats=0;
+                    for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)
+                    {var q=new GridPoint(p.X+dx,p.Y+dy);if(board.Contains(q)&&board.GetPoint(q)==GameSession.Opponent(actor))threats++;}
+                    move.Value+=threats>=3?8:0;
+                }
+                if(best==null||move.Value>best.Value)best=move;
+            }
+            return best;
+        }
+        private static void Search(GameSession state,List<GridPoint> path,List<ComputerMove> output,ref int budget,int maxDepth)
+        {
+            if(--budget<0)return;
+            if(path.Count>=3&&Geometry.AreNeighbors(path[path.Count-1],path[0]))
+            {
+                var closed=Clone(state);double before=state.CurrentPlayer==PointColor.Black?state.BlackArea:state.RedArea;
+                if(closed.Click(path[0]))
+                {
+                    double after=state.CurrentPlayer==PointColor.Black?closed.BlackArea:closed.RedArea;
+                    var move=new ComputerMove{Value=100+(after-before)*20};move.Points.AddRange(path);move.Points.Add(path[0]);output.Add(move);
+                }
+            }
+            if(path.Count>=maxDepth)return;
+            var last=path[path.Count-1];
+            for(int dy=-1;dy<=1&&budget>0;dy++)for(int dx=-1;dx<=1&&budget>0;dx++)
+            {
+                var next=new GridPoint(last.X+dx,last.Y+dy);
+                if(!state.Board.Contains(next)||path.Contains(next)||state.Board.GetPoint(next)!=state.CurrentPlayer)continue;
+                var trial=Clone(state);if(!trial.Click(next))continue;
+                path.Add(next);Search(trial,path,output,ref budget,maxDepth);path.RemoveAt(path.Count-1);
+            }
+        }
+        private static GameSession Clone(GameSession source)
+        {var copy=new GameSession(source.Board.Size);copy.ApplySnapshot(source.ExportSnapshot());return copy;}
     }
 }
 
@@ -253,6 +338,7 @@ namespace Hacaton.Core
         public bool IsFinished { get; private set; }
         public PointColor FinishOfferedBy { get; private set; }
         public int CompletedTurns { get; private set; }
+        public bool IsBonusTurn { get; private set; }
         public string Message { get; private set; }
         public bool HasPendingAction { get { return path.Count > 0; } }
         public bool CanEndTurn { get { return placedPoint && path.Count == 1 && !IsFinished && FinishOfferedBy == PointColor.None; } }
@@ -276,13 +362,14 @@ namespace Hacaton.Core
         public GameSnapshot ExportSnapshot()
         {
             return new GameSnapshot(Board, turnStart, placedPoint, path, CurrentPlayer,
-                FinishOfferedBy, IsFinished, CompletedTurns, Message);
+                FinishOfferedBy, IsFinished, CompletedTurns, Message, IsBonusTurn);
         }
 
         public void ApplySnapshot(GameSnapshot snapshot)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             var updated = new BoardState(snapshot.Board.Size);
+            updated.Treasures.UnionWith(snapshot.Board.Treasures);
             for (int y = 0; y <= updated.Size; y++) for (int x = 0; x <= updated.Size; x++)
             {
                 var point = new GridPoint(x, y); updated.SetPoint(point, snapshot.Board.GetPoint(point));
@@ -301,6 +388,7 @@ namespace Hacaton.Core
             placedPoint = snapshot.PlacedPoint; path.Clear(); path.AddRange(snapshot.Path);
             CurrentPlayer = snapshot.CurrentPlayer; FinishOfferedBy = snapshot.FinishOfferedBy;
             IsFinished = snapshot.IsFinished; CompletedTurns = snapshot.CompletedTurns; Message = snapshot.Message;
+            IsBonusTurn = snapshot.IsBonusTurn;
         }
 
         public bool Click(GridPoint point)
@@ -356,6 +444,15 @@ namespace Hacaton.Core
             return true;
         }
 
+        public bool ExpireTurn()
+        {
+            if (IsFinished || FinishOfferedBy != PointColor.None) return false;
+            if (turnStart != null) Board = turnStart;
+            CompleteTurn(false);
+            if (!IsFinished) Message = "Время вышло. Ход передан сопернику.";
+            return true;
+        }
+
         public bool CancelTurn()
         {
             if (IsFinished || FinishOfferedBy != PointColor.None || turnStart == null) return false;
@@ -406,15 +503,17 @@ namespace Hacaton.Core
 
         private void CompleteTurn(bool captured)
         {
+            bool grantBonus = captured && !IsBonusTurn;
             CompletedTurns++;
             ResetPending();
-            if (!captured) CurrentPlayer = Opponent(CurrentPlayer);
+            if (!grantBonus) CurrentPlayer = Opponent(CurrentPlayer);
+            IsBonusTurn = grantBonus;
             // A full set of intersections does not necessarily end the game:
             // a player may still close a wall through previously placed points.
             IsFinished = !HasAnyLegalMove();
-            Message = IsFinished ? "Доступных ходов больше нет." : captured
+            Message = IsFinished ? "Доступных ходов больше нет." : grantBonus
                 ? "Территория захвачена! У вас дополнительный ход."
-                : "Ход передан сопернику.";
+                : captured ? "Территория захвачена. Дополнительный ход использован — ход соперника." : "Ход передан сопернику.";
         }
 
         public bool HasAnyLegalMove()
@@ -485,6 +584,18 @@ namespace Hacaton.Core
         {
             double area = 0;
             foreach (Territory territory in Board.Territories) if (territory.Color == color) area += territory.Area;
+            foreach (var cell in Board.Treasures)
+            {
+                // A unit grid cell is divided into four equal triangles. Unit
+                // horizontal/vertical/diagonal walls never split their interiors.
+                int quarters=0;
+                int[] dx={2,3,2,1},dy={1,2,3,2};
+                for(int k=0;k<4;k++)foreach(var t in Board.Territories)
+                    if(t.Color==color&&Geometry.LocateQuarter(cell.X*4+dx[k],cell.Y*4+dy[k],t.Boundary)==PointLocation.Inside){quarters++;break;}
+                if(quarters==4)area+=4;
+                else if(quarters==2)area+=1.5;
+                else if(quarters>0)area+=quarters*0.75;
+            }
             return area;
         }
 
@@ -521,15 +632,17 @@ namespace Hacaton.Core
         public bool IsFinished { get; }
         public int CompletedTurns { get; }
         public string Message { get; }
+        public bool IsBonusTurn { get; }
 
         public GameSnapshot(BoardState board, BoardState turnStart, bool placedPoint,
             IEnumerable<GridPoint> path, PointColor player, PointColor offeredBy,
-            bool finished, int turns, string message)
+            bool finished, int turns, string message, bool isBonusTurn = false)
         {
             Board = board.Clone(); TurnStart = turnStart == null ? null : turnStart.Clone();
             PlacedPoint = placedPoint; Path = new List<GridPoint>(path).AsReadOnly();
             CurrentPlayer = player; FinishOfferedBy = offeredBy; IsFinished = finished;
             CompletedTurns = turns; Message = message;
+            IsBonusTurn = isBonusTurn;
         }
     }
 }

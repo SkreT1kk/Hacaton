@@ -26,24 +26,29 @@ namespace Hacaton.Networking
         public string Notice = "";
         public MatchAction Action;
         public GameSnapshot Snapshot;
+        public int TurnSeconds;
+        public double Remaining;
+        public string PlayerName="",BlackName="",RedName="";
     }
 
     public static class MatchProtocol
     {
         public const int MaxPacketBytes = 1024 * 1024;
-        private const int Magic = 0x31445448; // HTD1, little endian
+        private const int Magic = 0x33445448; // HTD1, little endian
         public static byte[] Encode(MatchPacket packet)
         {
             using (var stream = new MemoryStream())
             using (var writer = new BinaryWriter(stream, Encoding.UTF8))
             {
                 writer.Write(Magic); writer.Write((byte)packet.Kind);
+                writer.Write(packet.PlayerName??"");writer.Write(packet.BlackName??"");writer.Write(packet.RedName??"");
                 if (packet.Kind == PacketKind.Action)
                 {
                     writer.Write(packet.Revision); writer.Write(packet.RequestId); WriteAction(writer, packet.Action);
                 }
                 if (packet.Kind == PacketKind.State)
                 {
+                    writer.Write(packet.TurnSeconds);writer.Write(packet.Remaining);
                     writer.Write(packet.Revision); writer.Write(packet.RequestId); writer.Write((byte)packet.Color);
                     writer.Write(packet.Accepted); writer.Write(packet.Notice ?? "");
                     writer.Write((byte)packet.LastActor); WriteAction(writer, packet.Action); WriteSnapshot(writer, packet.Snapshot);
@@ -60,11 +65,13 @@ namespace Hacaton.Networking
             {
                 if (reader.ReadInt32() != Magic) throw new InvalidDataException("Incompatible game protocol.");
                 var packet = new MatchPacket { Kind = (PacketKind)reader.ReadByte() };
+                packet.PlayerName=ReadText(reader);packet.BlackName=ReadText(reader);packet.RedName=ReadText(reader);
                 if (packet.Kind < PacketKind.Hello || packet.Kind > PacketKind.Pong) throw new InvalidDataException("Unknown packet.");
                 if (packet.Kind == PacketKind.Action)
                 { packet.Revision = reader.ReadInt64(); packet.RequestId = reader.ReadInt64(); packet.Action = ReadAction(reader); }
                 if (packet.Kind == PacketKind.State)
                 {
+                    packet.TurnSeconds=Count(reader,0,3600);packet.Remaining=reader.ReadDouble();if(double.IsNaN(packet.Remaining)||double.IsInfinity(packet.Remaining)||packet.Remaining<0||packet.Remaining>3600)throw new InvalidDataException("Invalid timer.");
                     packet.Revision = reader.ReadInt64(); packet.RequestId = reader.ReadInt64(); packet.Color = ReadColor(reader, false);
                     packet.Accepted = reader.ReadBoolean(); packet.Notice = ReadText(reader);
                     packet.LastActor = ReadColor(reader, true); packet.Action = ReadAction(reader); packet.Snapshot = ReadSnapshot(reader);
@@ -86,7 +93,7 @@ namespace Hacaton.Networking
             WriteBoard(w, s.Board); w.Write(s.TurnStart != null); if (s.TurnStart != null) WriteBoard(w, s.TurnStart);
             w.Write(s.PlacedPoint); w.Write(s.Path.Count); foreach (var p in s.Path) { w.Write(p.X); w.Write(p.Y); }
             w.Write((byte)s.CurrentPlayer); w.Write((byte)s.FinishOfferedBy); w.Write(s.IsFinished);
-            w.Write(s.CompletedTurns); w.Write(s.Message ?? "");
+            w.Write(s.CompletedTurns); w.Write(s.Message ?? ""); w.Write(s.IsBonusTurn);
         }
         private static GameSnapshot ReadSnapshot(BinaryReader r)
         {
@@ -101,11 +108,13 @@ namespace Hacaton.Networking
             }
             var player = ReadColor(r, false); var offer = ReadColor(r, true); bool finished = r.ReadBoolean();
             int turns = Count(r, 0, int.MaxValue); string message = ReadText(r);
-            return new GameSnapshot(board, start, placed, path, player, offer, finished, turns, message);
+            bool bonus=r.ReadBoolean();
+            return new GameSnapshot(board, start, placed, path, player, offer, finished, turns, message, bonus);
         }
         private static void WriteBoard(BinaryWriter w, BoardState board)
         {
             w.Write(board.Size);
+            w.Write(board.Treasures.Count);foreach(var cell in board.Treasures){w.Write(cell.X);w.Write(cell.Y);}
             for (int y = 0; y <= board.Size; y++) for (int x = 0; x <= board.Size; x++) w.Write((byte)board.GetPoint(new GridPoint(x, y)));
             w.Write(board.Territories.Count);
             foreach (var territory in board.Territories)
@@ -117,6 +126,7 @@ namespace Hacaton.Networking
         private static BoardState ReadBoard(BinaryReader r)
         {
             int size = Count(r, 4, 20); var board = new BoardState(size);
+            int treasureCount=Count(r,0,size*size);for(int i=0;i<treasureCount;i++)board.Treasures.Add(new GridPoint(Count(r,0,size-1),Count(r,0,size-1)));
             for (int y = 0; y <= size; y++) for (int x = 0; x <= size; x++) board.SetPoint(new GridPoint(x, y), ReadColor(r, true));
             int territories = Count(r, 0, 1600), total = 0;
             for (int i = 0; i < territories; i++)
@@ -143,3 +153,5 @@ namespace Hacaton.Networking
         { var text = r.ReadString(); if (text.Length > 2048) throw new InvalidDataException("Text too long."); return text; }
     }
 }
+
+

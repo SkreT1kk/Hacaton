@@ -11,7 +11,7 @@ namespace Hacaton.Internet
 {
     public sealed class InternetRoom : IDisposable
     {
-        public const string Protocol = "hacaton-dots-1";
+        public const string Protocol = "hacaton-dots-3";
         private static Task initialization;
         private RelayMatchTransport transport;
         private ISession session;
@@ -93,3 +93,5 @@ namespace Hacaton.Internet
         }
     }
 }
+
+

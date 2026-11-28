@@ -38,6 +38,15 @@ namespace Hacaton.Networking
         public MatchAction LastAction { get; private set; }
         public PointColor LastActor { get; private set; }
         public event Action Changed;
+        public int TurnSeconds { get; set; }
+        public bool WithTreasures { get; set; }
+        public string LocalName="Игрок",RemoteName="Соперник";
+        public string BlackName=>LocalColor==PointColor.Black?LocalName:RemoteName;
+        public string RedName=>LocalColor==PointColor.Red?LocalName:RemoteName;
+        private DateTime turnDeadline;
+        private double remoteRemaining;
+        private DateTime clockReceived;
+        public double Remaining => TurnSeconds==0?0:IsHost?Math.Max(0,(turnDeadline-DateTime.UtcNow).TotalSeconds):Math.Max(0,remoteRemaining-(DateTime.UtcNow-clockReceived).TotalSeconds);
 
         public void Host(int boardSize, int port = DefaultPort)
         {
@@ -78,7 +87,7 @@ namespace Hacaton.Networking
                 await connect;
                 if (disposed) { client.Close(); return; }
                 peer = new TcpPeer(client); connectionStarted = DateTime.UtcNow; Port = port;
-                peer.Send(new MatchPacket { Kind = PacketKind.Hello });
+                peer.Send(new MatchPacket { Kind = PacketKind.Hello,PlayerName=LocalName });
                 Notice = "Подключаемся к игре…"; Changed?.Invoke();
             }
             catch { client.Close(); throw; }
@@ -91,12 +100,14 @@ namespace Hacaton.Networking
             IsHost = host; size = boardSize; Id = Guid.NewGuid().ToString("N");
             connectionStarted = DateTime.UtcNow;
             Notice = host ? "Ожидаем второго игрока…" : "Подключаемся к игре…";
-            if (!host) peer.Send(new MatchPacket { Kind = PacketKind.Hello });
+            if (!host) peer.Send(new MatchPacket { Kind = PacketKind.Hello,PlayerName=LocalName });
             Changed?.Invoke();
         }
         public void Pump()
         {
             if (disposed) return;
+            if(IsHost&&IsReady&&TurnSeconds>0&&!Game.IsFinished&&Game.FinishOfferedBy==PointColor.None&&DateTime.UtcNow>=turnDeadline)
+            {Game.ExpireTurn();Revision++;turnDeadline=DateTime.UtcNow.AddSeconds(TurnSeconds);LastActor=PointColor.None;SendState(0,true,Game.Message);Changed?.Invoke();}
             TcpClient client;
             while (accepted.TryDequeue(out client))
             {
@@ -130,9 +141,12 @@ namespace Hacaton.Networking
             {
                 if (packet.Kind == PacketKind.Hello && !IsReady)
                 {
+                    RemoteName=string.IsNullOrWhiteSpace(packet.PlayerName)?"Соперник":packet.PlayerName.Substring(0,Math.Min(32,packet.PlayerName.Length));
                     var random = new byte[1]; using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(random);
                     LocalColor = (random[0] & 1) == 0 ? PointColor.Black : PointColor.Red;
                     Game = new GameSession(size, PointColor.Black); IsReady = true;
+                    if(WithTreasures){var rng=new Random();int count=Math.Max(1,size*size/12);while(Game.Board.Treasures.Count<count)Game.Board.Treasures.Add(new GridPoint(rng.Next(size),rng.Next(size)));}
+                    turnDeadline=DateTime.UtcNow.AddSeconds(TurnSeconds);
                     if (advertisement != null) advertisement.Advertising = false;
                     Notice = Game.Message; SendState(0, true, Notice); Changed?.Invoke(); return;
                 }
@@ -150,6 +164,8 @@ namespace Hacaton.Networking
                 bool first = Game == null;
                 if (first) Game = new GameSession(packet.Snapshot.Board.Size);
                 Game.ApplySnapshot(packet.Snapshot); Revision = packet.Revision; LocalColor = packet.Color;
+                RemoteName=LocalColor==PointColor.Black?packet.RedName:packet.BlackName;
+                TurnSeconds=packet.TurnSeconds;remoteRemaining=packet.Remaining;clockReceived=DateTime.UtcNow;
                 LastAction = packet.Action; LastActor = packet.LastActor;
                 IsReady = true; Notice = packet.Notice;
                 if (packet.RequestId >= awaitingRequest && packet.RequestId > 0) awaitingRequest = 0;
@@ -177,6 +193,7 @@ namespace Hacaton.Networking
             if (turnAction && (actor != Game.CurrentPlayer || Game.FinishOfferedBy != PointColor.None))
             { message = "Сейчас нельзя выполнить этот ход."; return false; }
             bool success;
+            int previousTurn=Game.CompletedTurns;
             switch (action.Kind)
             {
                 case MatchActionKind.Click: success = Game.Click(new GridPoint(action.X, action.Y)); break;
@@ -187,12 +204,15 @@ namespace Hacaton.Networking
                 default: success = false; break;
             }
             message = Game.Message;
+            if(success&&Game.CompletedTurns!=previousTurn)turnDeadline=DateTime.UtcNow.AddSeconds(TurnSeconds);
             if (success) { Revision++; LastAction = action; LastActor = actor; }
             return success;
         }
         private void SendState(long requestId, bool acceptedAction, string notice)
         {
             peer.Send(new MatchPacket { Kind = PacketKind.State, Revision = Revision, RequestId = requestId,
+                TurnSeconds=TurnSeconds,Remaining=Remaining,
+                BlackName=BlackName,RedName=RedName,
                 Color = GameSession.Opponent(LocalColor), Accepted = acceptedAction, Notice = notice,
                 Action = LastAction, LastActor = LastActor, Snapshot = Game.ExportSnapshot() });
         }

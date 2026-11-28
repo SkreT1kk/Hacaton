@@ -14,6 +14,15 @@ namespace Hacaton.Presentation
         public bool IsCaptureVisible { get { return Caption && Caption.gameObject.activeSelf; } }
         private AudioSource source;
         private AudioClip dot, stroke, capture, reject;
+        private AudioClip hover;
+        private AudioClip errorClip, connectedClip, wallClip, towerClip;
+        private AudioSource timerSource;
+        public void ButtonHover()
+        {
+            if (Muted) return;
+            if (!hover) hover = Resources.Load<AudioClip>("ButtonHover");
+            if (hover && source) { source.pitch = 1f; source.PlayOneShot(hover, SoundVolume); }
+        }
         private float captionStart = -10;
         private RectTransform score;
         private Vector3 scoreScale;
@@ -23,22 +32,34 @@ namespace Hacaton.Presentation
         private void Awake()
         {
             source = GetComponent<AudioSource>(); source.playOnAwake = false; source.spatialBlend = 0;
+            errorClip=Resources.Load<AudioClip>("SoundError");connectedClip=Resources.Load<AudioClip>("SoundConnected");wallClip=Resources.Load<AudioClip>("SoundWall");
+            towerClip=Resources.Load<AudioClip>("SoundTower");
+            timerSource=gameObject.AddComponent<AudioSource>();timerSource.playOnAwake=false;timerSource.spatialBlend=0;timerSource.loop=true;timerSource.clip=Resources.Load<AudioClip>("SoundTimer");
             dot = MakeClip("Nib touch", 0.085f, 410, 0.55f);
             stroke = MakeClip("Pencil stroke", 0.075f, 180, 0.9f);
             capture = MakeClip("Ink capture", 0.38f, 540, 0.18f);
             reject = MakeClip("Soft correction", 0.075f, 170, 0.25f);
             if (Caption) { captionOrigin=Caption.rectTransform.anchoredPosition; Caption.gameObject.SetActive(false); }
         }
-        public void Touch(bool isStroke) { Play(isStroke ? stroke : dot, 0.65f); }
-        public void Reject() { Play(reject, 0.45f); }
-        public void Capture(double area, PointColor owner, TMP_Text scoreText)
+        public void Touch(bool isStroke) { Play(isStroke ? stroke : (towerClip ? towerClip : dot), 0.65f); }
+        public void Reject() { Play(errorClip ? errorClip : reject, 0.65f); }
+        public void Connected() { Play(connectedClip, 0.8f); }
+        public void Victory() { Play(Resources.Load<AudioClip>("SoundVictory"), 0.9f); }
+        public void TimerTicking(bool active)
         {
-            Play(capture, 0.8f);
+            if(!timerSource)return;
+            timerSource.volume=Muted?0:SoundVolume;
+            if(active && !Muted && timerSource.clip){if(!timerSource.isPlaying)timerSource.Play();}
+            else if(timerSource.isPlaying)timerSource.Stop();
+        }
+        public void Capture(double area, PointColor owner, TMP_Text scoreText, bool bonus = true)
+        {
+            Play(wallClip ? wallClip : capture, 0.8f);
             if (score) score.localScale = scoreScale;
             score = scoreText.rectTransform; scoreScale = score.localScale; scoreStart = Time.unscaledTime;
             if (Caption)
             {
-                Caption.text = area > 0 ? "+" + area.ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + " кл.²   ·   ЕЩЁ ОДИН ХОД" : "СТЕНЫ ОБЪЕДИНЕНЫ   ·   ЕЩЁ ОДИН ХОД";
+                Caption.text = (area > 0 ? "+" + area.ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + " кл.²" : "СТЕНЫ ОБЪЕДИНЕНЫ") + (bonus ? "   ·   ЕЩЁ ОДИН ХОД" : "");
                 Caption.color = owner == PointColor.Red ? Palette.Red : Palette.Ink;
                 captionStart = Time.unscaledTime; Caption.gameObject.SetActive(true);
             }
@@ -62,6 +83,7 @@ namespace Hacaton.Presentation
         }
         public void ResetFeedback()
         {
+            TimerTicking(false);
             if (Caption) Caption.gameObject.SetActive(false);
             if (score) { score.localScale = scoreScale; score = null; }
         }

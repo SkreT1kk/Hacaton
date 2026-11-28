@@ -14,6 +14,7 @@ namespace Hacaton.Core
         public bool IsFinished { get; private set; }
         public PointColor FinishOfferedBy { get; private set; }
         public int CompletedTurns { get; private set; }
+        public bool IsBonusTurn { get; private set; }
         public string Message { get; private set; }
         public bool HasPendingAction { get { return path.Count > 0; } }
         public bool CanEndTurn { get { return placedPoint && path.Count == 1 && !IsFinished && FinishOfferedBy == PointColor.None; } }
@@ -37,13 +38,14 @@ namespace Hacaton.Core
         public GameSnapshot ExportSnapshot()
         {
             return new GameSnapshot(Board, turnStart, placedPoint, path, CurrentPlayer,
-                FinishOfferedBy, IsFinished, CompletedTurns, Message);
+                FinishOfferedBy, IsFinished, CompletedTurns, Message, IsBonusTurn);
         }
 
         public void ApplySnapshot(GameSnapshot snapshot)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             var updated = new BoardState(snapshot.Board.Size);
+            updated.Treasures.UnionWith(snapshot.Board.Treasures);
             for (int y = 0; y <= updated.Size; y++) for (int x = 0; x <= updated.Size; x++)
             {
                 var point = new GridPoint(x, y); updated.SetPoint(point, snapshot.Board.GetPoint(point));
@@ -62,6 +64,7 @@ namespace Hacaton.Core
             placedPoint = snapshot.PlacedPoint; path.Clear(); path.AddRange(snapshot.Path);
             CurrentPlayer = snapshot.CurrentPlayer; FinishOfferedBy = snapshot.FinishOfferedBy;
             IsFinished = snapshot.IsFinished; CompletedTurns = snapshot.CompletedTurns; Message = snapshot.Message;
+            IsBonusTurn = snapshot.IsBonusTurn;
         }
 
         public bool Click(GridPoint point)
@@ -117,6 +120,15 @@ namespace Hacaton.Core
             return true;
         }
 
+        public bool ExpireTurn()
+        {
+            if (IsFinished || FinishOfferedBy != PointColor.None) return false;
+            if (turnStart != null) Board = turnStart;
+            CompleteTurn(false);
+            if (!IsFinished) Message = "Время вышло. Ход передан сопернику.";
+            return true;
+        }
+
         public bool CancelTurn()
         {
             if (IsFinished || FinishOfferedBy != PointColor.None || turnStart == null) return false;
@@ -167,15 +179,17 @@ namespace Hacaton.Core
 
         private void CompleteTurn(bool captured)
         {
+            bool grantBonus = captured && !IsBonusTurn;
             CompletedTurns++;
             ResetPending();
-            if (!captured) CurrentPlayer = Opponent(CurrentPlayer);
+            if (!grantBonus) CurrentPlayer = Opponent(CurrentPlayer);
+            IsBonusTurn = grantBonus;
             // A full set of intersections does not necessarily end the game:
             // a player may still close a wall through previously placed points.
             IsFinished = !HasAnyLegalMove();
-            Message = IsFinished ? "Доступных ходов больше нет." : captured
+            Message = IsFinished ? "Доступных ходов больше нет." : grantBonus
                 ? "Территория захвачена! У вас дополнительный ход."
-                : "Ход передан сопернику.";
+                : captured ? "Территория захвачена. Дополнительный ход использован — ход соперника." : "Ход передан сопернику.";
         }
 
         public bool HasAnyLegalMove()
@@ -246,6 +260,18 @@ namespace Hacaton.Core
         {
             double area = 0;
             foreach (Territory territory in Board.Territories) if (territory.Color == color) area += territory.Area;
+            foreach (var cell in Board.Treasures)
+            {
+                // A unit grid cell is divided into four equal triangles. Unit
+                // horizontal/vertical/diagonal walls never split their interiors.
+                int quarters=0;
+                int[] dx={2,3,2,1},dy={1,2,3,2};
+                for(int k=0;k<4;k++)foreach(var t in Board.Territories)
+                    if(t.Color==color&&Geometry.LocateQuarter(cell.X*4+dx[k],cell.Y*4+dy[k],t.Boundary)==PointLocation.Inside){quarters++;break;}
+                if(quarters==4)area+=4;
+                else if(quarters==2)area+=1.5;
+                else if(quarters>0)area+=quarters*0.75;
+            }
             return area;
         }
 
